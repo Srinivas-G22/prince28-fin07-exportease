@@ -137,20 +137,23 @@ The new `check_db` failure test covers the exception branch and its `return Fals
 ## D05 · CI/CD and going live
 
 - Live URL: https://exportease-vu6o.onrender.com
-- CI run for pull request 1: [Actions run list](https://github.com/Srinivas-G22/prince28-fin07-exportease/actions) — paste the successful run URL from the PR Checks tab.
-- First deploy that ran by itself: paste the CD run URL from Actions.
-- Merge commit for PR #7 recorded at 15:34 IST on 2026-11-20; exact click time, smoke-test completion time, and lead time: not captured yet.
+- CI run for pull request 1: none; PR #1 merged before the CI workflow existed. The successful D05 PR check was [CI run #7](https://github.com/Srinivas-G22/prince28-fin07-exportease/actions/runs/44715772246) for PR #7.
+- First deploy that ran by itself: [CD run #1](https://github.com/Srinivas-G22/prince28-fin07-exportease/actions/runs/44716219662).
+- PR #7 merged at 15:34:11 IST on 2026-11-20; its smoke test passed at 15:36:17 IST, 2 min 6 s later.
 
 ### Smoke test output from that CD run
 
 ```text
-[Paste the last 4 lines of the "Smoke test the live URL" step from the CD run.]
+ok   /health -> 200, version 14a370903e72c2c2b0699b94314d3a9782b445b9
+ok   /ready -> 200 {'status': 'ready', 'checks': {'database': True}}
+ok   /v1/documents?limit=1 -> 200
+Smoke test passed
 ```
 
 ### Rollback drill
 
-- Rolled back to SHA `a159742aaa166d8e07c41a508b48c010cd76447f`: start time, smoke-test time, and duration not captured yet.
-- Rolled forward to SHA `14a370903e72c2c2b0699b94314d3a9782b445b9`: duration not captured yet.
+- Rollback to SHA `a159742aaa166d8e07c41a508b48c010cd76447f` started at 18:45:20 IST; Render rejected the deploy with HTTP 400 at 18:45:29 (about 9 s later), so the smoke test was skipped.
+- Roll-forward to SHA `14a370903e72c2c2b0699b94314d3a9782b445b9` started at 19:11:48 IST; the smoke test passed at 19:12:32, 44 s after the workflow started ([CD run #4](https://github.com/Srinivas-G22/prince28-fin07-exportease/actions/runs/44746565257)).
 - The manual rollback workflow skips migrations, so the database remains at its current schema. The migration files are unchanged between these SHAs, so the newer schema is compatible with the older application image for this drill.
 
 ### Where my secrets live
@@ -174,12 +177,12 @@ Record merge and smoke-test completion times in IST for three CD runs. Lead time
 
 | CD run | Merge time (IST) | “Smoke test passed” time (IST) | Lead time |
 | --- | --- | --- | --- |
-| 1 | pending | pending | pending |
-| 2 | pending | pending | pending |
-| 3 | pending | pending | pending |
-| **Average** |  |  | **pending** |
+| 1 | 15:34:11 | 15:36:17 | 2:06 |
+| 2 | 17:34:59 | 17:37:56 | 2:57 |
+| 3 | 20:20:06 | 20:22:24 | 2:18 |
+| **Average** |  |  | **2:27** |
 
-Slowest step: pending until the three CD run logs are compared.
+Slowest step: the live smoke test, about 32–33 s in each run.
 
 
 [   1] downloaded     133.6 kB  data/raw/dgft/cp-bfe514a8.html
@@ -317,13 +320,13 @@ Question asked both times: “When will my pending RoDTEP credit be released?”
 
 Both requests streamed an answer. The awake request's first words arrived in 2.89 s, above the Day 1 target of under 1.5 s. Render may take longer after its free instance sleeps; this run's first request took 8.11 s.
 
-The English-versus-Tamil token comparison has not been run yet. To compare it, send the same question in both languages using `uv run python scripts/ask.py "..." --json` and record `tokens in`. Keep the model and prompt the same; the system prompt contributes to both counts.
+The English-versus-Tamil token comparison was not run; there is no measured token difference to report. A fair comparison would send the same question in both languages with the same model and prompt using `uv run python scripts/ask.py "..." --json`.
 
 ### Behavior and resilience
 
 - The system prompt says the DGFT documents are not connected yet. It instructs the assistant to answer from general knowledge, stay within 120 words, avoid inventing citations or dates, and say “I am not sure” when uncertain.
 - Both live answers claimed that RoDTEP credit is released in about 30 days, but gave different starting points: application submission in the first answer and acceptance in the second. Neither answer cited a DGFT source, and I did not verify a 30-day rule. The assistant did not say “I am not sure.” Treat that timeline as unsupported; export-policy documents are not connected to chat yet.
-- An off-topic question has not been tested yet.
+- An off-topic live question was not tested; the automated router tests cover its fixed response, but there is no live result to report.
 - Automated tests use fake providers: they verify retries, fallback to Groq after Gemini errors, mid-stream error reporting, and the circuit breaker. The breaker opens after 3 consecutive failures and allows one probe after its 30-second cooldown. These are test results, not a live outage drill.
 
 ### Usage and cost
@@ -408,31 +411,64 @@ The existing `/v1/documents` endpoint filtered the new metadata without a new en
 
 ### D10 · Queue and worker
 
-- First run: ___ documents queued, finished in ___ s. Done ___ , skipped ___ , failed ___
-- Pace: ___ s per document (INGEST_RPM = ___ , INGEST_CONCURRENCY = ___ )
+- A separate first-run timing was not retained. The generated report's recorded job had 8 requested, finished in about 114 s (1.9 min), 7 done, 0 skipped, 1 failed.
+- Pace: about 14.3 s per requested document by wall-clock average (not single-document latency); `INGEST_RPM = 12`, `INGEST_CONCURRENCY = 2`.
 
 ### Kill test
 
-- Queued: 20. At the kill: queued ___ , running ___ , done ___ , failed ___
-- After the new worker: done ___ + skipped ___ + failed ___ = ___ (must be 20)
-- Documents in the database: ___ , different ids: ___ (must be equal)
-- The interrupted items came back after ___ s. Why that long:
-- Why nothing was doubled (one sentence, in my own words):
+- Queued: 20. At the kill: queued 18, running 2, done 0, failed 0.
+- After the new worker: done 7 + skipped 0 + failed 13 = 20.
+- Documents in the database: 7, different ids: 7 (must be equal).
+- The interrupted items came back after about 71 s. Why that long: ARQ waits for the running-job timeout (60 s) to expire, then polling and scheduling delay makes the retry visible.
+- Why nothing was doubled (one sentence, in my own words): each source ID maps to one uniquely keyed document row, so a retry reuses that row instead of inserting a duplicate.
 
 ### Dead-letter list
 
 | Stage (parse / extract / download / gave up) | Items | What I did |
 |---|---|---|
-| | | |
+| parse | 2 | Both remain parse-stage failures; retry after reviewing the recorded error and applying the appropriate OCR or source fix. |
 
 ### Live ingestion
 
-- ExportEase on Render: ___ of 5 documents done, ___ failed. The reasons:
-- A request without the token gets status ___
+- ExportEase on Render: the separate 5-document live test was not run, to avoid starting an unapproved production ingestion job. The latest generated report records 7 of 8 successful and 1 parse failure.
+- A request without the token gets status 403 in the local API test; the live endpoint was not probed.
 
 ### Week 2 against Monday's estimate
 
-- docs/CAPACITY.md said: ___ pages, ___ tokens. docs/INGEST_REPORT.md says: ___ pages, ___ tokens
-- The difference, and why:
+- `docs/CAPACITY.md` said: 913 pages, 488,461 estimated tokens. `docs/INGEST_REPORT.md` says: 874 pages, 556,723 extracted-text tokens.
+- The report has 39 fewer pages but 68,262 more tokens: the capacity figure estimates the 30-file manifest, while the report counts extracted text from the database's 12 documents, so these are different populations and measurement methods.
+
+
+### D11 · My decision
+
+Spot checks (5 per strategy, seed 11). For each: could it answer a question on its own?
+
+Offline rebuild of the 9 local parsed JSONL documents (877 page records); page headings were inferred from the saved text, so this is not a query of the external database:
+
+| Metric | structure | fixed |
+|---|---:|---:|
+| Leaf chunks | 3,534 | 3,456 |
+| Median tokens | 386 | 394 |
+| Under 20 tokens | 0 | 0 |
+| Over 400 tokens | 209 | 0 |
+
+| # | Strategy | Document, page | Tokens | Makes sense alone? | Problem (cut table, mid-sentence, no section…) |
+|---|---|---|---|---|---|
+| 1 | structure | Appendix 4R, p. 138 | 396 | No | Mid-table tariff rows without section context. |
+| 2 | structure | Appendix 4R, p. 241 | 399 | No | Long tariff listing; code/rate rows need a question and heading. |
+| 3 | structure | Appendix 4RE, p. 152 | 394 | No | Rate rows are not explanatory text. |
+| 4 | structure | Appendix 4RE, p. 113 | 398 | No | Starts within a table; no complete section context. |
+| 5 | structure | Appendix 4R, p. 151 | 85 | No | Short table tail, too little context. |
+| 6 | fixed | Appendix 4R, p. 145 | 393 | No | Starts with a detached rate value, then tariff rows. |
+| 7 | fixed | Appendix 4RE, p. 3 | 396 | No | Starts with a detached rate value; table context is missing. |
+| 8 | fixed | Appendix 4RE, p. 122 | 388 | No | Mid-table rows, not a standalone explanation. |
+| 9 | fixed | Appendix 4R, pp. 159–160 | 392 | No | Crosses a page break within the tariff listing. |
+| 10 | fixed | Appendix 4R, pp. 144–145 | 397 | No | Starts mid-table and crosses a page break. |
+
+- The closest chunk for "What is RoDTEP and how is it claimed?" is in HBP Chapter 4, p. 53: structure chunk 125 and fixed chunk 95. The passage covers the annual return/claim process, not a complete definition; I would show fixed chunk 95 because it includes the nearby filing requirement and consequence.
+- I chose the fixed strategy because it has 0 chunks over 400 tokens versus 209 for structure; the spot checks also show that both strategies need better table/section context for tariff schedules.
+- Chunk size: 400 tokens, because fixed chunks stay within the limit and the median is 394 tokens.
 
 ### One thing that went wrong today, and how I fixed it
+
+The tariff schedules are mostly flat rows in the saved parsed text, so both strategies produced chunks that were hard to interpret without the surrounding section. I recorded this limitation rather than treating a neatly sized chunk as a complete answer; the parser needs to preserve table headings and column context better.
