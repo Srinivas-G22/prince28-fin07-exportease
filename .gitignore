@@ -20,3 +20,4 @@ data/parsed/
 .coverage
 htmlcov/
 eval/cache/
+.venv-1/

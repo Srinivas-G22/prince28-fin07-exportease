@@ -1,13 +1,13 @@
 # One command for the whole stack:  docker compose up --build
 # Local development only: these passwords never leave your laptop.
-name: genericfinder
+name: exportease
 
 services:
   db:
     image: pgvector/pgvector:pg17
     environment:
       POSTGRES_USER: app
-      POSTGRES_PASSWORD: app  # pragma: allowlist secret
+      POSTGRES_PASSWORD: # pragma: allowlist secret
       POSTGRES_DB: app
     ports:
       - "5433:5432"  # 5433 on your laptop, so it never clashes with another Postgres

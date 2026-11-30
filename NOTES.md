@@ -413,21 +413,25 @@ The existing `/v1/documents` endpoint filtered the new metadata without a new en
 
 ### Kill test
 
-- Queued: 20. At the kill: queued ___ , running ___ , done ___ , failed ___
-- After the new worker: done ___ + skipped ___ + failed ___ = ___ (must be 20)
-- Documents in the database: ___ , different ids: ___ (must be equal)
-- The interrupted items came back after ___ s. Why that long:
-- Why nothing was doubled (one sentence, in my own words):
+- Queued: 20. At the `SIGKILL` (2026-11-30 04:05:40 UTC): queued 18, running 2, done 0, failed 0.
+- After restarting the worker: done 7 + skipped 0 + failed 13 = 20. Job `6f7a06e73f4f4653bcaa4e7733663289` finished in 106.6 s.
+- Documents in the database: 7; distinct external IDs: 7.
+- The interrupted items came back after about 71 s. The new worker found their ARQ job IDs still in Redis (startup requeued 0 items); ARQ redelivered them after the 60 s job timeout, plus scheduling delay.
+- Why nothing was doubled: interrupted items 1 and 2 completed on attempt 2, and the database ended with 7 documents and 7 distinct IDs.
 
 ### Dead-letter list
 
 | Stage (parse / extract / download / gave up) | Items | What I did |
-|---|---|---|
-| | | |
+|---|---:|---|
+| Parse (`no_text_layer`) | 2 historical ingest entries for the same scanned DGFT PDF, Notification No. 11/2025-26 | OCR'd the local PDF with English (`eng`): 1 page, 1,406 characters; document `f-378e83bc56abd9ea5b3f` was saved and its `parse_failures` row cleared. The live dead-letter endpoint still lists both old ingest items (IDs 12 and 7); OCR does not change their stored ingest status. |
+| Gave up after 3 starts (stage not reported) | 2 items: DGFT Appendix 4RE PDF and `docs/QUESTIONS.md` | The live worker did not finish either item after three starts. Their exact source-stage cause is not exposed in the API response; check Render worker logs before retrying. |
 
 ### Live ingestion
 
-- ExportEase on Render: ___ of 5 documents done, ___ failed. The reasons:
+- Before requesting a live ingest, deleted the newest five non-record documents from Neon; their pages are configured to cascade on document deletion.
+- First live request: `HTTP 404: Not Found`; no job was created because the ingestion API commit had not yet reached the deployed service.
+- Merged PR #18 (`1d9b9c4`) and CD run 13 deployed commit `58b6b39`. Migrations and the live smoke test passed. I then confirmed the live OpenAPI lists `/v1/ingest`, `/v1/ingest/dead-letter`, and `/v1/ingest/{job_id}`.
+- ExportEase on Render: job `d3812395af394558a96bef152388266e` accepted 5 documents (HTTP 202). On 2026-11-28, about 14 hours after it started: 1 done (`REQUIREMENTS.md`, 1 page), 1 skipped, 2 failed, and 1 still running. The two failures reached 3 starts and timed out without a stage-specific reason; the job remains `working` because one item is still running. The live dead-letter endpoint lists 4 items total: these 2 plus the 2 older scan failures.
 - A request without the token gets status ___
 
 ### Week 2 against Monday's estimate
@@ -436,3 +440,5 @@ The existing `/v1/documents` endpoint filtered the new metadata without a new en
 - The difference, and why:
 
 ### One thing that went wrong today, and how I fixed it
+
+The first attempt to queue five documents returned 404 because Render was still running a version without the ingestion route. I merged PR #18 and waited for CD run 13 to deploy; its migration and smoke test passed, and the route is now present in the live OpenAPI. The first `parse_corpus.py --retry-failed --ocr eng` command also selected all unparsed manifest files, not only failures; I stopped it after one unrelated HTML file was parsed, then OCR'd only the intended scanned PDF. The live five-document job was accepted but remained active for about 14 hours: one document finished, one was skipped, two gave up after three starts, and one is still marked running. Check the Render worker logs to find why those items stall before retrying; the live API does not expose the stage-specific reason.

@@ -1,6 +1,7 @@
 # Keep the build context small and secrets out of images.
 .git
 .venv
+.venv-*/
 .env
 .env.*
 !.env.example

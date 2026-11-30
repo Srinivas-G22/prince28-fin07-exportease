@@ -1,0 +1,77 @@
+name: exportease-d10-test
+
+services:
+  db:
+    image: pgvector/pgvector:pg17
+    environment:
+      POSTGRES_USER: app
+      POSTGRES_PASSWORD: ${D10_TEST_POSTGRES_PASSWORD:?Set D10_TEST_POSTGRES_PASSWORD before starting the D10 test stack}
+      POSTGRES_DB: app
+    ports:
+      - "55433:5432"
+    volumes:
+      - d10-test-db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U app -d app"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "56379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  migrate:
+    build: .
+    command: ["alembic", "upgrade", "head"]
+    environment: &app-env
+      APP_ENV: local
+      DATABASE_URL: postgresql://app:${D10_TEST_POSTGRES_PASSWORD:?Set D10_TEST_POSTGRES_PASSWORD before starting the D10 test stack}@db:5432/app
+      REDIS_URL: redis://redis:6379
+      MANIFEST_FILE: /app/data/raw/killtest-manifest.jsonl
+    depends_on:
+      db:
+        condition: service_healthy
+
+  api:
+    build: .
+    environment: *app-env
+    ports:
+      - "58000:8000"
+    volumes:
+      - ./data/raw:/app/data/raw:ro
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  worker:
+    build: .
+    command: ["arq", "exportease.workers.main.WorkerSettings"]
+    environment: *app-env
+    volumes:
+      - ./data/raw:/app/data/raw:ro
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+
+volumes:
+  d10-test-db:
