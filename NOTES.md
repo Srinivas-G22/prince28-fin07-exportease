@@ -472,3 +472,36 @@ Offline rebuild of the 9 local parsed JSONL documents (877 page records); page h
 ### One thing that went wrong today, and how I fixed it
 
 The tariff schedules are mostly flat rows in the saved parsed text, so both strategies produced chunks that were hard to interpret without the surrounding section. I recorded this limitation rather than treating a neatly sized chunk as a complete answer; the parser needs to preserve table headings and column context better.
+
+
+### D12 · Embeddings
+
+<!-- embeddings:start -->
+| Model @ size | Hit@5 | MRR | Vectors | MB | ms per question | Best score: answerable (median) | unanswerable (max) |
+|---|---|---|---|---|---|---|---|
+| gemini-embedding-001 @ 768 | 78% | 0.68 | 267 | 0.8 | 183 | 0.77 | 0.73 |
+| gemini-embedding-2 @ 256 | 78% | 0.66 | 267 | 0.3 | 166 | 0.78 | 0.73 |
+
+Rank of the first right chunk for every question (- = not in the top 20):
+
+| # | Question | gemini-embedding-001 @ 768 | gemini-embedding-2 @ 256 |
+|---|---|---|---|
+| 1 | What is RoDTEP and how is it claimed? | 1 | 1 |
+| 2 | What is an Advance Authorisation? | 1 | 1 |
+| 3 | What is the RoDTEP rate for HS code 6109 (cotton T-shirts)? | - | - |
+| 4 | We export cotton knitted T-shirts from Tiruppur to Germany worth Rs 50 | 2 | 3 |
+| 5 | Compare Advance Authorisation and the EPCG scheme. | 1 | 1 |
+| 7 | If we import dyed synthetic yarn under Advance Authorisation for our E | 1 | 2 |
+| 8 | Did DGFT change the RoDTEP rate or value cap per piece for HS 61091000 | 2 | 1 |
+| 9 | We are shipping a mixed container to France with cotton knitted hoodie | 14 | 16 |
+| 10 | What is the minimum value addition required for Advance Authorisation  | 1 | 1 |
+<!-- embeddings:end -->
+
+- First full run: 268 unique chunk texts; 17 successful embedding batches (96 before a quota error, then 172 resumed in 11 batches). The failed batch also retried, for 21 API attempts total. Resume took 244 s (4.1 min); total wall time including the first attempt was not recorded. Second run: embedded=0, requests=0, 2 s (cache hit).
+- I chose `gemini-embedding-2` at 256 numbers: both it and `gemini-embedding-001` at 768 reached 78% hit@5 (7/9 answerable questions). At the tie, 256 dimensions is smaller: 0.3 MB of vectors versus 0.8 MB, and query embedding averaged 166 ms versus 183 ms.
+- A question both models got wrong: "What is the RoDTEP rate for HS code 6109 (cotton T-shirts)?" Appendix 4R is not in the indexed corpus, so neither model can retrieve its expected source.
+- Best score of my unanswerable question 6: 0.73 for both. Lowest best score of an answerable one: 0.67 for `gemini-embedding-001` and 0.76 for `gemini-embedding-2`.
+
+### One thing that went wrong today, and how I fixed it
+
+The second model's first embedding run hit Gemini HTTP 429 after 96 of 268 texts. The saved batches let me resume at 8,000 tokens/minute and finish the remaining 172. I also excluded `docs/QUESTIONS.md` from retrieval evaluation so the test set cannot leak its own expected answers into search.
